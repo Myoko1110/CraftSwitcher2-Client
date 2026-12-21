@@ -52,15 +52,21 @@ export default function ServerConsole({ server, state }: { server: Server; state
     term.open(ref.current!);
     fitAddon.fit();
 
+    let disposed = false;
     (async () => {
       try {
         const lines = await server.getLogsLatest(true);
-        while (lines.length > 1) {
-          term.writeln(lines.shift()!);
-        }
-        term.write(lines.shift()!);
+        if (disposed || lines.length === 0) return;
+
+        // Suppress terminal responses only while the queued history is parsed.
+        term.write('', () => {
+          term.options.disableStdin = true;
+        });
+        term.write(lines.join('\r\n'), () => {
+          term.options.disableStdin = false;
+        });
       } catch (e) {
-        toast.error(APIError.createToastMessage(e));
+        if (!disposed) toast.error(APIError.createToastMessage(e));
       }
     })();
 
@@ -95,6 +101,7 @@ export default function ServerConsole({ server, state }: { server: Server; state
     ws.addEventListener('close', onWebSocketClose);
 
     return () => {
+      disposed = true;
       observer.disconnect();
       ws.removeEventListener('ServerProcessRead', serverProcessReadEvent);
       ws.removeEventListener('close', onWebSocketClose);
